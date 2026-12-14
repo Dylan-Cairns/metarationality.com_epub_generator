@@ -1,10 +1,10 @@
 [project]
-name = "meaningness-epub-generator"
+name = "metarationality-epub-generator"
 version = "2.0.0"
-description = "Convert the meaningness.com online book into an epub."
+description = "Convert the metarationality.com online book into an epub."
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [{ name = "Bystroushaak" }]
+authors = [{ name = "Bystroushaak" }, { name = "Dylan Cairns" }]
 requires-python = ">=3.11"
 dependencies = [
     "requests>=2.32",
@@ -13,10 +13,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Bystroushaak/meaningness.com_epub_generator"
+Homepage = "https://github.com/Dylan-Cairns/metarationality.com_epub_generator"
+Upstream = "https://github.com/Bystroushaak/meaningness.com_epub_generator"
 
 [project.scripts]
-meaningness-epub = "make:main"
+metarationality-epub = "make:main"
 
 [dependency-groups]
 dev = [

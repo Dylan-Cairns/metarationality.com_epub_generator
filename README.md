@@ -1,27 +1,41 @@
-# Meaningness.com ebook generator
+# Metarationality.com ebook generator
 
-Takes a local mirror of the [meaningness.com](https://meaningness.com/) online
-book and converts it into a single epub, keeping the nested table of contents
-and inlining every image.
+This is a standalone fork of [Bystroushaak's Meaningness EPUB generator](https://github.com/Bystroushaak/meaningness.com_epub_generator), adapted for metarationality.com.
+
+Takes a local mirror of the [metarationality.com](https://metarationality.com/) online
+book, *In the Cells of the Eggplant* by David Chapman, and converts it into a
+single epub, keeping the nested table of contents and inlining every image.
+It includes the chapters currently listed in the site's book contents, including
+unfinished sections; it does not supply unpublished parts of the book.
 
 ## Requirements
 
-[uv](https://docs.astral.sh/uv/) and `wget`. Everything else is handled by uv.
-
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+[uv](https://docs.astral.sh/uv/) and Python 3.11 or newer. Python dependencies
+are handled by uv. The optional Makefile workflow also needs GNU Make and `wget`.
 
 Optionally `calibre` (for the `ebook-convert` post-processing step).
 
 ## How to use
 
-    make epub
+    uv run make.py --download
 
-That mirrors the site into `./mirror/meaningness.com/` (only if the directory
-doesn't exist yet) and writes `meaningness.epub`.
+This works on Windows, macOS, and Linux. It downloads the table of contents and
+its linked chapters into `./mirror/metarationality.com/`, then writes
+`metarationality.epub`. Downloads are spaced one second apart; existing pages
+and cached images are reused. Remove the mirror directory to fetch a fresh
+snapshot. Images not already in the mirror are downloaded during conversion.
+
+If uv is available as a Python module, use `python -m uv run make.py --download`.
 
 To run the generator on an existing mirror directly:
 
-    uv run make.py mirror/meaningness.com -o meaningness.epub
+    uv run make.py mirror/metarationality.com -o metarationality.epub
+
+After `uv sync`, the `metarationality-epub` command accepts the same arguments.
+
+Alternatively, on a system with GNU Make and wget:
+
+    make epub
 
 Optionally post-process it with calibre:
 
@@ -46,9 +60,9 @@ Optionally post-process it with calibre:
 This is a parser strapped to an epub generator with duct tape, twigs and mud,
 so it breaks whenever the site changes. Two things go wrong most often:
 
-* **`No <nav class='book-tree'> found ...`** — the site's markup changed and
-  the TOC parser in `parse_book_contents()` / `parse_toc()` needs updating.
-* **Missing chapters or empty pages** — the selectors in `remove_fluff()` are
+* **`No table of contents ...`** — the site's markup changed and
+  the TOC parser in `parse_toc_entries()` / `_parse_index()` needs updating.
+* **Missing chapters or empty pages** — the selectors in `extract_content()` are
   stripping too much (or too little).
 
 Report the issue on github if you hit either.
@@ -56,5 +70,11 @@ Report the issue on github if you hit either.
 ## Development
 
     uv sync
-    uv run ruff check make.py
-    uv run black make.py
+    uv run ruff check make.py tests
+    uv run black --check make.py tests
+    uv run python -m unittest discover -s tests
+
+The original Meaningness generator and its history are by
+[Bystroushaak](https://github.com/Bystroushaak/meaningness.com_epub_generator).
+The website content remains David Chapman's; generated books are for personal
+offline reading.

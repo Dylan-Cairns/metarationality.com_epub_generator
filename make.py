@@ -1,10 +1,9 @@
 #! /usr/bin/env python3
 """
-Convert a local mirror of meaningness.com into an epub.
+Convert a local mirror of metarationality.com into an epub.
 
-The site is downloaded by `make download` (wget) and this script turns the
-resulting pile of .html files into a single epub, preserving the nested table
-of contents and inlining all images.
+Use `--download` to fetch the book's chapters, or supply a local wget mirror.
+The resulting epub preserves the nested table of contents and embeds images.
 """
 
 import argparse
@@ -13,27 +12,31 @@ import logging
 import posixpath
 import re
 import sys
+import time
 import uuid
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
+from urllib.parse import urljoin
+from urllib.parse import urlsplit
 
 import dhtmlparser3
 import requests
 from dhtmlparser3.tags.tag import Tag
 from ebooklib import epub
 
-PROJECT_URL = "https://github.com/Bystroushaak/meaningness.com_epub_generator"
-SOURCE_URL = "https://meaningness.com/"
+PROJECT_URL = "https://github.com/Dylan-Cairns/metarationality.com_epub_generator"
+SOURCE_URL = "https://metarationality.com/"
 
-BOOK_TITLE = "Meaningness"
+BOOK_TITLE = "In the Cells of the Eggplant"
 BOOK_AUTHOR = "David Chapman"
 BOOK_AUTHOR_FILE_AS = "Chapman, David"
 BOOK_LANGUAGE = "en"
-BOOK_PUBLISHER = "meaningness.com"
+BOOK_PUBLISHER = "metarationality.com"
 BOOK_DESCRIPTION = (
     "Unofficial epub conversion of the hypertext book published at "
-    "meaningness.com, generated from a local mirror of the web edition."
+    "metarationality.com, generated from a local mirror of the web edition."
 )
 BOOK_RIGHTS = (
     f"Copyright {BOOK_AUTHOR}. Converted from {SOURCE_URL} for personal "
@@ -120,13 +123,15 @@ COVER_SVG = """<?xml version="1.0" encoding="UTF-8"?>
   <rect width="1600" height="2400" fill="#f3eee3"/>
   <rect x="88" y="88" width="1424" height="2224" fill="none"
         stroke="#2c2a25" stroke-width="5"/>
+  <text x="800" y="690" text-anchor="middle" fill="#2c2a25"
+        font-family="Georgia, serif" font-size="120">In the Cells</text>
   <text x="800" y="880" text-anchor="middle" fill="#2c2a25"
-        font-family="Georgia, serif" font-size="196">Meaningness</text>
+        font-family="Georgia, serif" font-size="120">of the Eggplant</text>
   <line x1="430" y1="1000" x2="1170" y2="1000" stroke="#8a3324" stroke-width="7"/>
   <text x="800" y="1150" text-anchor="middle" fill="#4a453b"
         font-family="Georgia, serif" font-size="88">David Chapman</text>
   <text x="800" y="2190" text-anchor="middle" fill="#6d685c"
-        font-family="Georgia, serif" font-size="50">meaningness.com</text>
+        font-family="Georgia, serif" font-size="50">metarationality.com</text>
 </svg>
 """
 
@@ -137,7 +142,8 @@ TOC_SELECTORS = [
     ("ul", {"class": "book-toc"}),
 ]
 
-DEFAULT_OUTPUT = Path("meaningness.epub")
+DEFAULT_OUTPUT = Path("metarationality.epub")
+DEFAULT_MIRROR = Path("mirror/metarationality.com")
 DEFAULT_IMAGE_CACHE = Path("tmp_images")
 
 READER_CSS = """
@@ -256,6 +262,57 @@ def _anchor_for(href: str) -> str:
     return "s-" + re.sub(r"[^A-Za-z0-9_-]", "-", href.removesuffix(".html"))
 
 
+def _mirror_path(url: str, base: str = SOURCE_URL) -> str | None:
+    """Map a same-site URL to a relative wget-style HTML filename."""
+    parsed = urlsplit(urljoin(base, url))
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if parsed.netloc != urlsplit(SOURCE_URL).netloc:
+        return None
+    path = posixpath.normpath("/" + unquote(parsed.path).lstrip("/"))
+    if path == "/" or parsed.path.endswith("/"):
+        return (
+            path.lstrip("/").rstrip("/") + "/index.html"
+            if path != "/"
+            else "index.html"
+        )
+    path = path.lstrip("/")
+    return path if path.endswith(".html") else path + ".html"
+
+
+def _page_url(path: str) -> str:
+    """Recover a source URL from a mirror filename."""
+    if path == "index.html" or path.endswith("/index.html"):
+        path = path.removesuffix("index.html")
+    else:
+        path = path.removesuffix(".html")
+    return urljoin(SOURCE_URL, path)
+
+
+def download_mirror(html_root: Path) -> None:
+    """Download TOC chapters, reusing cached pages and fetching images at build time."""
+    html_root.mkdir(parents=True, exist_ok=True)
+    with requests.Session() as session:
+        session.headers["User-Agent"] = (
+            "metarationality-epub-generator/2.0 (personal offline reader)"
+        )
+
+        def fetch(path: str) -> None:
+            destination = html_root / path
+            if destination.is_file():
+                return
+            logger.info("Downloading %s", _page_url(path))
+            response = session.get(_page_url(path), timeout=30)
+            response.raise_for_status()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(response.content)
+            time.sleep(1)
+
+        fetch("index.html")
+        for _depth, path, _title in MetarationalityEbook.parse_toc_entries(html_root):
+            fetch(path)
+
+
 def _nodes_to_toc(nodes: list) -> list:
     """
     Convert the intermediate navigation tree into ebooklib's TOC format.
@@ -282,9 +339,9 @@ def _nodes_to_toc(nodes: list) -> list:
     return toc
 
 
-class MeaningnessEbook:
+class MetarationalityEbook:
     """
-    Parse a downloaded meaningness.com mirror and build the book out of it.
+    Parse a downloaded metarationality.com mirror and build the book out of it.
     """
 
     def __init__(self, html_root: Path, image_cache: Path):
@@ -302,7 +359,7 @@ class MeaningnessEbook:
         self._add_metadata()
         self._add_cover()
 
-        entries = self.parse_toc_entries()
+        entries = self.parse_toc_entries(html_root)
         pages = self._convert_pages(entries)
         parts = self._group_into_parts(entries, pages)
 
@@ -354,7 +411,8 @@ class MeaningnessEbook:
         """
         self.book.set_cover("cover.svg", COVER_SVG.encode("utf-8"))
 
-    def _parse_index(self) -> Tag:
+    @staticmethod
+    def _parse_index(html_root: Path) -> Tag:
         """
         Parse index.html and return the element holding the table of contents.
 
@@ -365,7 +423,7 @@ class MeaningnessEbook:
             ValueError: When the navigation element is not present, which means
                 the site structure changed and the parser needs an update.
         """
-        index_path = self.html_root / "index.html"
+        index_path = html_root / "index.html"
         dom = dhtmlparser3.parse(index_path.read_text(encoding="utf-8"))
 
         for name, params in TOC_SELECTORS:
@@ -380,7 +438,8 @@ class MeaningnessEbook:
             f"site structure has changed and make.py needs to be updated."
         )
 
-    def parse_toc_entries(self) -> list[tuple[int, str, str]]:
+    @staticmethod
+    def parse_toc_entries(html_root: Path) -> list[tuple[int, str, str]]:
         """
         Read the book's reading order out of the navigation tree.
 
@@ -393,14 +452,17 @@ class MeaningnessEbook:
         """
         logger.info("Parsing book contents..")
 
-        nav = self._parse_index()
+        nav = MetarationalityEbook._parse_index(html_root)
         nav.double_link()
 
         entries = []
         seen = set()
         for a_el in nav.find("a"):
             href = a_el.parameters.get("href")
-            if not href or href in seen:
+            if not href:
+                continue
+            href = _mirror_path(href)
+            if href is None or href in seen:
                 continue
 
             seen.add(href)
@@ -413,7 +475,7 @@ class MeaningnessEbook:
                 node = node.parent
 
             title = a_el.content_without_tags().strip() or href
-            entries.append((depth, href, title))
+            entries.append((depth - 1, href, title))
 
         logger.info("Found %d entries in the navigation", len(entries))
 
@@ -444,7 +506,7 @@ class MeaningnessEbook:
         titles = dom.find("title")
         title = article_path
         if titles:
-            title = titles[0].content_str().replace(" | Meaningness", "", 1).strip()
+            title = titles[0].content_str().removesuffix(" | Meta-rationality").strip()
 
         bodies = dom.find("body")
         if not bodies:
@@ -454,12 +516,66 @@ class MeaningnessEbook:
         content = self.extract_content(bodies[0], full_path)
         self._sanitize_attributes(content)
         self._inline_images(content, article_path)
+        anchors = self._namespace_anchors(content, article_path)
 
         return {
             "title": title,
             "tag": content,
             "length": len(content.content_without_tags().strip()),
+            "anchors": anchors,
         }
+
+    @staticmethod
+    def _namespace_anchors(content: Tag, article_path: str) -> dict[str, str]:
+        """
+        Prefix all IDs and named anchors on a page so pages can share a document.
+
+        Pages are later concatenated into one XHTML file, so an ID such as
+        `fn_1` would otherwise recur in every merged page and fragment links
+        would resolve to the first page's element. Existing links are rewritten
+        from the returned original-to-prefixed map.
+
+        Args:
+            content: Parsed page content, modified in place.
+            article_path: Relative path of the page inside the mirror.
+
+        Returns:
+            Map from each original ID/name to its prefixed value in the book.
+        """
+        prefix = _anchor_for(article_path) + "--"
+        anchors: dict[str, str] = {}
+        used: set[str] = set()
+
+        def unique_anchor(original: str) -> str:
+            candidate = prefix + original
+            suffix = 2
+            while candidate in used:
+                candidate = f"{prefix}{original}-{suffix}"
+                suffix += 1
+            used.add(candidate)
+            return candidate
+
+        for element in content.depth_first_iterator():
+            if not isinstance(element, Tag):
+                continue
+
+            assigned: dict[str, str] = {}
+            for attribute in ("id", "name"):
+                original = element.parameters.get(attribute)
+                if not original:
+                    continue
+                if original in assigned:
+                    prefixed = assigned[original]
+                elif original not in anchors:
+                    prefixed = unique_anchor(original)
+                    anchors[original] = prefixed
+                    assigned[original] = prefixed
+                else:
+                    prefixed = unique_anchor(original)
+                    assigned[original] = prefixed
+                element.parameters[attribute] = prefixed
+
+        return anchors
 
     def _convert_pages(self, entries: list[tuple[int, str, str]]) -> dict:
         """
@@ -542,25 +658,32 @@ class MeaningnessEbook:
         externalised = 0
 
         for href, page in pages.items():
-            base = posixpath.dirname(href)
             for a_el in page["tag"].find("a"):
                 target = a_el.parameters.get("href")
-                if not target or target.startswith(("http", "mailto:", "#")):
+                if not target:
                     continue
-
-                path, _, fragment = target.partition("#")
-                if not path:
+                if target.startswith("#"):
+                    fragment = unquote(target[1:])
+                    a_el.parameters["href"] = "#" + page["anchors"].get(
+                        fragment, fragment
+                    )
                     continue
-
-                resolved = posixpath.normpath(posixpath.join(base, path))
+                resolved = _mirror_path(target, _page_url(href))
+                if resolved is None:
+                    continue
+                fragment = unquote(urlsplit(target).fragment)
                 if resolved in self.link_map:
                     document = self.link_map[resolved].split("#", 1)[0]
-                    anchor = fragment or _anchor_for(resolved)
+                    anchor = (
+                        pages[resolved]["anchors"].get(fragment, _anchor_for(resolved))
+                        if fragment
+                        else _anchor_for(resolved)
+                    )
                     a_el.parameters["href"] = f"{document}#{anchor}"
                     rewritten += 1
                     continue
 
-                a_el.parameters["href"] = SOURCE_URL + resolved.removesuffix(".html")
+                a_el.parameters["href"] = urljoin(_page_url(href), target)
                 externalised += 1
 
         logger.info(
@@ -691,13 +814,15 @@ class MeaningnessEbook:
             if not src:
                 continue
 
-            if src.startswith("../"):
-                src = src.replace("../", "")
-
-            if src.startswith("http://") or src.startswith("https://"):
-                epub_img = self._inline_remote_image(src)
+            image_url = urljoin(_page_url(article_path), src)
+            image_path = unquote(urlsplit(image_url).path).lstrip("/")
+            if (
+                urlsplit(image_url).netloc == urlsplit(SOURCE_URL).netloc
+                and (self.html_root / image_path).is_file()
+            ):
+                epub_img = self._inline_local_image(img, image_path)
             else:
-                epub_img = self._inline_local_image(img, src)
+                epub_img = self._inline_remote_image(image_url)
 
             if epub_img is None:
                 img.replace_with(Tag(""))
@@ -708,6 +833,7 @@ class MeaningnessEbook:
                 self.book.add_image(epub_img)
 
             img.parameters["src"] = epub_img.file_name
+            img.parameters.pop("srcset", None)
 
     def _inline_remote_image(self, src: str) -> epub.EpubImage | None:
         """
@@ -734,7 +860,7 @@ class MeaningnessEbook:
             cached_path.write_bytes(resp.content)
 
         epub_img = epub.EpubImage()
-        epub_img.file_name = str(cached_path)
+        epub_img.file_name = f"images/{cached_path.name}"
         epub_img.content = cached_path.read_bytes()
 
         logger.info("Remote image %s added as %s", src, epub_img.file_name)
@@ -783,7 +909,7 @@ def put_ebook_together(html_path: Path, output: Path, image_cache: Path) -> None
     """
     image_cache.mkdir(parents=True, exist_ok=True)
 
-    book = MeaningnessEbook(html_path, image_cache)
+    book = MetarationalityEbook(html_path, image_cache)
     book.generate_ebook(output)
 
     logger.info("Written %s (%d bytes)", output, output.stat().st_size)
@@ -799,7 +925,14 @@ def main() -> None:
     parser.add_argument(
         "PATH",
         type=Path,
-        help="Path to the directory with the downloaded meaningness.com mirror.",
+        nargs="?",
+        default=DEFAULT_MIRROR,
+        help="Path to the directory with the downloaded metarationality.com mirror.",
+    )
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="Download missing TOC chapters before building (no wget required).",
     )
     parser.add_argument(
         "-o",
@@ -816,6 +949,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.download:
+        download_mirror(args.PATH)
     put_ebook_together(args.PATH, args.output, args.image_cache)
 
 

@@ -103,7 +103,7 @@ venv.bak/
 # mypy
 .mypy_cache/
 
-meaningness.com/*
+metarationality.com/*
 tmp_images/*
 mirror/
 # uv

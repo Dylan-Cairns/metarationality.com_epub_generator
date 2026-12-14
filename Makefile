@@ -1,11 +1,11 @@
-# Mirror meaningness.com and turn it into an epub.
+# Mirror metarationality.com and turn it into an epub.
 #
 # The targets are real files, so nothing is downloaded or rebuilt unless it
 # actually needs to be. Run `make help` for the list.
 
-MIRROR   := mirror/meaningness.com
-EPUB     := meaningness.epub
-POLISHED := meaningness_clean.epub
+MIRROR   := mirror/metarationality.com
+EPUB     := metarationality.epub
+POLISHED := metarationality_clean.epub
 
 WGET_FLAGS := --recursive --level 1 --page-requisites --convert-links \
               --adjust-extension --wait=1 --random-wait
@@ -15,7 +15,7 @@ WGET_FLAGS := --recursive --level 1 --page-requisites --convert-links \
 .PHONY: help download epub polish refresh clean distclean tools
 
 help:
-	@echo "meaningness.com ebook generator"
+	@echo "metarationality.com ebook generator"
 	@echo
 	@echo "  make download   Mirror the site into ./$(MIRROR)/ (skipped if present)."
 	@echo "  make epub       Build $(EPUB) from the mirror."
@@ -29,7 +29,7 @@ help:
 # so it stands in for "the mirror exists".
 $(MIRROR)/index.html:
 	@command -v wget >/dev/null || { echo "wget is not installed"; exit 1; }
-	wget $(WGET_FLAGS) --directory-prefix mirror https://meaningness.com/
+	wget $(WGET_FLAGS) --directory-prefix mirror https://metarationality.com/
 
 download: $(MIRROR)/index.html
 
