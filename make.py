@@ -560,7 +560,8 @@ class MetarationalityEbook:
                 continue
 
             assigned: dict[str, str] = {}
-            for attribute in ("id", "name"):
+            attributes = ["id", "name"] if element.name == "a" else ["id"]
+            for attribute in attributes:
                 original = element.parameters.get(attribute)
                 if not original:
                     continue
